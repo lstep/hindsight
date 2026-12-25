@@ -71,6 +71,14 @@ and the always-on rule tells the agent which `bank_id` to use — recall both ba
 at task start, retain project facts to the project bank and user facts to the
 global bank. An `X-Bank-Id` header names the global bank as the default.
 
+When the project bank is chosen explicitly (`--bank-id` or
+`HINDSIGHT_DEVIN_DESKTOP_BANK_ID`), `init` also writes it to
+`.devin/hindsight-bank` in the repo — commit this file. The SessionStart/Stop
+hooks re-derive the bank on every invocation, and this override file (or the
+environment variable) is what keeps them on the explicitly chosen bank instead
+of reverting to `<global>-<slug>`. Re-running `init` without `--bank-id` removes
+the file and returns to the derived name; `uninstall` removes it too.
+
 ### Opting out of the shared layer (`--no-global-bank`)
 
 If you'd rather your preferences *not* follow you across repos, pass

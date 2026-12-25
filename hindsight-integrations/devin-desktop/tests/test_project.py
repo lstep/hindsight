@@ -4,7 +4,13 @@ import subprocess
 
 import pytest
 
-from hindsight_devin_desktop.project import derive_project_slug, project_bank_id, slug_from_remote
+from hindsight_devin_desktop.project import (
+    bank_override,
+    derive_project_slug,
+    project_bank_id,
+    slug_from_remote,
+    write_bank_override,
+)
 
 
 class TestSlugFromRemote:
@@ -58,3 +64,42 @@ class TestDerive:
         _git(["remote", "add", "origin", "git@github.com:acme/web.git"], tmp_path)
         bank, _ = project_bank_id("devin-desktop", tmp_path)
         assert bank == "devin-desktop-acme-web"
+
+
+class TestBankOverride:
+    def test_none_when_unset(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", raising=False)
+        assert bank_override(tmp_path) is None
+
+    def test_env_wins_over_file(self, tmp_path, monkeypatch):
+        write_bank_override(tmp_path, "file-bank")
+        monkeypatch.setenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", "env-bank")
+        assert bank_override(tmp_path) == "env-bank"
+
+    def test_file_read_when_no_env(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", raising=False)
+        write_bank_override(tmp_path, "file-bank")
+        assert bank_override(tmp_path) == "file-bank"
+
+    def test_empty_env_treated_as_unset(self, tmp_path, monkeypatch):
+        write_bank_override(tmp_path, "file-bank")
+        monkeypatch.setenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", "  ")
+        assert bank_override(tmp_path) == "file-bank"
+
+
+class TestWriteBankOverride:
+    def test_writes_file(self, tmp_path):
+        assert write_bank_override(tmp_path, "custom") == "written"
+        assert (tmp_path / ".devin" / "hindsight-bank").read_text().strip() == "custom"
+
+    def test_unchanged_when_matching(self, tmp_path):
+        write_bank_override(tmp_path, "custom")
+        assert write_bank_override(tmp_path, "custom") == "unchanged"
+
+    def test_remove_clears_file(self, tmp_path):
+        write_bank_override(tmp_path, "custom")
+        assert write_bank_override(tmp_path, None) == "removed"
+        assert not (tmp_path / ".devin" / "hindsight-bank").exists()
+
+    def test_remove_missing_is_unchanged(self, tmp_path):
+        assert write_bank_override(tmp_path, None) == "unchanged"

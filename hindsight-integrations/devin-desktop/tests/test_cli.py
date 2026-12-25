@@ -84,7 +84,25 @@ class TestMain:
 
     def test_init_status_uninstall(self, tmp_path, capsys):
         common = self._common(tmp_path)
-        assert main(["init", "--api-url", "http://localhost:8888", "--bank-id", "proj", *common]) == 0
+        proj_dir = tmp_path / "projdir"
+        proj_dir.mkdir()
+        assert (
+            main(
+                [
+                    "init",
+                    "--api-url",
+                    "http://localhost:8888",
+                    "--bank-id",
+                    "proj",
+                    "--project-dir",
+                    str(proj_dir),
+                    *common,
+                ]
+            )
+            == 0
+        )
+        # explicit --bank-id is persisted for the hooks
+        assert (proj_dir / ".devin" / "hindsight-bank").read_text().strip() == "proj"
         # both agents configured
         assert server_installed(tmp_path / "mcp_config.json")  # Cascade
         assert rule_installed(tmp_path / "rules" / "hindsight.md")
@@ -97,7 +115,8 @@ class TestMain:
         out = capsys.readouterr().out
         assert "Cascade" in out and "Devin Local" in out and "proj" in out
 
-        main(["uninstall", *common])
+        main(["uninstall", "--project-dir", str(proj_dir), *common])
+        assert not (proj_dir / ".devin" / "hindsight-bank").exists()
         assert not server_installed(tmp_path / "mcp_config.json")
         assert not devin_local.is_installed(tmp_path / "devin" / "config.json")
         assert not devin_local.agents_installed(tmp_path / "AGENTS.md")
@@ -107,35 +126,75 @@ class TestMain:
         repo.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
         subprocess.run(["git", "remote", "add", "origin", "git@github.com:acme/web.git"], cwd=repo, check=True)
+        stale = repo / ".devin" / "hindsight-bank"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("previously-explicit\n")
         rc = main(["init", "--api-url", "http://localhost:8888", "--project-dir", str(repo), *self._common(tmp_path)])
         assert rc == 0
         out = capsys.readouterr().out
         assert "devin-desktop-acme-web" in out
+        # derived bank: the override file is removed so derivation stays authoritative
+        assert not stale.exists()
         # both agents' project rules carry the derived bank
         assert "devin-desktop-acme-web" in (tmp_path / "rules" / "hindsight.md").read_text()
         assert "devin-desktop-acme-web" in (tmp_path / "AGENTS.md").read_text()
 
     def test_init_prints_activation_steps(self, tmp_path, capsys):
-        main(["init", "--api-url", "http://localhost:8888", "--bank-id", "proj", *self._common(tmp_path)])
+        main(
+            [
+                "init",
+                "--api-url",
+                "http://localhost:8888",
+                "--bank-id",
+                "proj",
+                "--project-dir",
+                str(tmp_path),
+                *self._common(tmp_path),
+            ]
+        )
         out = capsys.readouterr().out.lower()
         assert "refresh" in out  # Cascade activation
         assert "connect" in out  # Devin Local activation
 
     def test_print_only_writes_nothing(self, tmp_path, capsys):
         rc = main(
-            ["init", "--print-only", "--api-url", "http://localhost:8888", "--bank-id", "proj", *self._common(tmp_path)]
+            [
+                "init",
+                "--print-only",
+                "--api-url",
+                "http://localhost:8888",
+                "--bank-id",
+                "proj",
+                "--project-dir",
+                str(tmp_path),
+                *self._common(tmp_path),
+            ]
         )
         assert rc == 0
         assert not (tmp_path / "mcp_config.json").exists()
         assert not (tmp_path / "devin" / "config.json").exists()
         assert not (tmp_path / "AGENTS.md").exists()
+        assert not (tmp_path / ".devin" / "hindsight-bank").exists()
         out = capsys.readouterr().out
         assert "mcpServers" in out and "Devin Local" in out
 
     def test_local_only_mode(self, tmp_path):
         common = self._common(tmp_path)
         assert (
-            main(["init", "--api-url", "http://localhost:8888", "--bank-id", "proj", "--no-global-bank", *common]) == 0
+            main(
+                [
+                    "init",
+                    "--api-url",
+                    "http://localhost:8888",
+                    "--bank-id",
+                    "proj",
+                    "--no-global-bank",
+                    "--project-dir",
+                    str(tmp_path),
+                    *common,
+                ]
+            )
+            == 0
         )
         # No shared global rule files
         assert not global_rule_installed(tmp_path / "global_rules.md")

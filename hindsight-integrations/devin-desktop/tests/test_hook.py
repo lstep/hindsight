@@ -178,3 +178,32 @@ def test_mcp_sends_integration_user_agent(monkeypatch):
     except OSError:
         pass
     assert sent["User-agent"].startswith("hindsight-devin-desktop/")
+
+
+def test_resolve_honors_override_file(tmp_path, monkeypatch):
+    # A committed .devin/hindsight-bank beats the derived <global>-<slug> name,
+    # so an explicit bank chosen at init survives the hook's recomputation.
+    monkeypatch.setattr(devin_local, "default_config_path", lambda: _config(tmp_path))
+    monkeypatch.setenv("DEVIN_PROJECT_DIR", str(tmp_path))
+    monkeypatch.delenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", raising=False)
+    override = tmp_path / ".devin" / "hindsight-bank"
+    override.parent.mkdir(parents=True)
+    override.write_text("genealogy\n")
+    _, _, _, project_bank = hook._resolve()
+    assert project_bank == "genealogy"
+
+
+def test_resolve_honors_override_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(devin_local, "default_config_path", lambda: _config(tmp_path))
+    monkeypatch.setenv("DEVIN_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", "env-chosen")
+    _, _, _, project_bank = hook._resolve()
+    assert project_bank == "env-chosen"
+
+
+def test_resolve_derives_without_override(tmp_path, monkeypatch):
+    monkeypatch.setattr(devin_local, "default_config_path", lambda: _config(tmp_path))
+    monkeypatch.setenv("DEVIN_PROJECT_DIR", str(tmp_path))
+    monkeypatch.delenv("HINDSIGHT_DEVIN_DESKTOP_BANK_ID", raising=False)
+    _, _, _, project_bank = hook._resolve()
+    assert project_bank.startswith("devin-desktop-")

@@ -14,6 +14,7 @@ project banks are grouped under the global bank and never collide with it.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -92,3 +93,52 @@ def project_bank_id(global_bank: str, cwd: Path) -> Tuple[Optional[str], str]:
     if slug is None:
         return None, source
     return f"{global_bank}-{slug}", source
+
+
+# Committed per-repo override file: ``init`` writes it when the project bank is
+# chosen explicitly (--bank-id / env), and the hooks read it back at runtime.
+# Without it the hooks would recompute ``<global>-<slug>`` on every invocation
+# and silently undo the explicit choice, splitting memory across two banks.
+BANK_OVERRIDE_FILE = ".devin/hindsight-bank"
+BANK_OVERRIDE_ENV = "HINDSIGHT_DEVIN_DESKTOP_BANK_ID"
+
+
+def bank_override(cwd: Path) -> Optional[str]:
+    """Explicit project-bank override for ``cwd``; ``None`` when not set.
+
+    Precedence: the ``HINDSIGHT_DEVIN_DESKTOP_BANK_ID`` environment variable
+    (same key ``config.py`` uses for the CLI), then the committed per-repo file
+    ``.devin/hindsight-bank``. Either one beats the derived ``<global>-<slug>``
+    name; an empty value is treated as unset.
+    """
+    env_bank = os.environ.get(BANK_OVERRIDE_ENV, "").strip()
+    if env_bank:
+        return env_bank
+    override_file = cwd / BANK_OVERRIDE_FILE
+    if override_file.is_file():
+        try:
+            file_bank = override_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        if file_bank:
+            return file_bank
+    return None
+
+
+def write_bank_override(cwd: Path, bank: Optional[str]) -> str:
+    """Persist or clear the override file in ``cwd``; return what happened.
+
+    ``bank`` given → written (so the hooks stop deriving); ``None`` → removed
+    (so the hooks derive again). A file that already matches is left untouched.
+    """
+    override_file = cwd / BANK_OVERRIDE_FILE
+    if bank:
+        if override_file.is_file() and override_file.read_text(encoding="utf-8").strip() == bank:
+            return "unchanged"
+        override_file.parent.mkdir(parents=True, exist_ok=True)
+        override_file.write_text(bank + "\n", encoding="utf-8")
+        return "written"
+    if override_file.is_file():
+        override_file.unlink()
+        return "removed"
+    return "unchanged"

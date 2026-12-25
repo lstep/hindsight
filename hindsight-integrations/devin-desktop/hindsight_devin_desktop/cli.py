@@ -42,7 +42,7 @@ from .mcp_config import (
     render_snippet,
 )
 from .mcp_config import is_installed as server_installed
-from .project import project_bank_id
+from .project import BANK_OVERRIDE_FILE, project_bank_id, write_bank_override
 from .rules import clear_rule, default_rules_path, render_rule, render_rule_text, write_rule
 from .rules import is_installed as rule_installed
 
@@ -265,6 +265,12 @@ def cmd_init(args: argparse.Namespace) -> None:
         local_only=local_only,
     )
 
+    # Persist an explicitly chosen project bank so the SessionStart/Stop hooks
+    # honor it at runtime instead of recomputing <global>-<slug> every session;
+    # clear the file when the bank is derived, so derivation stays authoritative.
+    project_dir = Path(args.project_dir) if getattr(args, "project_dir", None) else Path.cwd()
+    explicit = resolved.project_source.startswith("explicit")
+    bank_action = write_bank_override(project_dir, resolved.project_bank if explicit else None)
     print("\n  Cascade agent:")
     for result in outcome.mcp:
         if result.action == "manual":
@@ -299,6 +305,10 @@ def cmd_init(args: argparse.Namespace) -> None:
             print("    Added a SessionStart auto-recall hook (memory injected even if the model forgets to recall)")
         if retain_hook:
             print("    Added a Stop retain-nudge hook (prompts a retain pass before the session ends)")
+    if bank_action == "written":
+        print(f"    Wrote project-bank override to {project_dir / BANK_OVERRIDE_FILE}  (commit this)")
+    elif bank_action == "removed":
+        print(f"    Removed {project_dir / BANK_OVERRIDE_FILE} (project bank is derived again)")
 
     print("\nActivate the server in whichever agent you use (config isn't hot-reloaded):")
     print("  - Cascade:     open the MCP panel and press Refresh.")
@@ -368,6 +378,9 @@ def cmd_uninstall(args: argparse.Namespace) -> None:
     print(f"  Removed the project rule block in {paths.devin_project_agents}")
     devin_local.clear_agents(paths.devin_global_agents)
     print(f"  Removed the global rule block in {paths.devin_global_agents}")
+    project_dir = Path(args.project_dir) if getattr(args, "project_dir", None) else Path.cwd()
+    if write_bank_override(project_dir, None) == "removed":
+        print(f"  Removed the project-bank override at {project_dir / BANK_OVERRIDE_FILE}")
 
 
 def _add_overrides(parser: argparse.ArgumentParser) -> None:

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from . import devin_local
-from .project import project_bank_id
+from .project import bank_override, project_bank_id
 
 try:
     _VERSION = metadata.version("hindsight-devin-desktop")
@@ -88,7 +88,13 @@ def _resolve() -> Tuple[Optional[str], Optional[str], Optional[str], Optional[st
     url, token, global_bank = _extract_connection(data)
     if not global_bank:
         return url, token, None, None
-    project_bank, _ = project_bank_id(global_bank, Path(os.environ.get("DEVIN_PROJECT_DIR") or "."))
+    project_dir = Path(os.environ.get("DEVIN_PROJECT_DIR") or ".")
+    # An explicit bank chosen at ``init`` (--bank-id / env) is persisted to the
+    # repo's override file; honor it here or the hooks would silently revert to
+    # the derived name and split memory across two banks.
+    project_bank = bank_override(project_dir)
+    if not project_bank:
+        project_bank, _ = project_bank_id(global_bank, project_dir)
     return url, token, global_bank, project_bank
 
 
